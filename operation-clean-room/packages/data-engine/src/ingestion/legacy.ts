@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { loadXML } from './xml-loader.js';
 import { LegacyInvoice } from './types.js';
 
 /**
@@ -30,6 +32,16 @@ import { LegacyInvoice } from './types.js';
  * @returns Normalized legacy invoice records
  */
 export async function loadLegacyInvoices(dataDir: string): Promise<LegacyInvoice[]> {
-  // TODO: Implement - load from legacy_invoices.xml, normalize, and return
-  throw new Error('Not implemented');
+  const document = await loadXML<{ invoices: { invoice: LegacyInvoice[] } }>(
+    join(dataDir, 'legacy_invoices.xml'),
+    { arrayTags: ['invoice'] },
+  );
+
+  return document.invoices.invoice.map((invoice) => ({
+    ...invoice,
+    amount: Number(invoice.amount),
+    currency: invoice.currency.toLowerCase(),
+    description: invoice.description ?? null,
+    payment_ref: invoice.payment_ref ?? null,
+  }));
 }

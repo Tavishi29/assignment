@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getBoardSnapshot } from '../lib/board-service.js';
 
 export const reconciliationRouter = Router();
 
@@ -31,20 +32,68 @@ export const reconciliationRouter = Router();
  *   - Return pipeline quality analysis results.
  */
 
-// TODO: Implement POST /api/reconciliation/run
-// reconciliationRouter.post('/run', async (req, res) => { ... });
+reconciliationRouter.post('/run', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot(true);
+    res.json(snapshot.reconciliation);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/reconciliation/discrepancies
-// reconciliationRouter.get('/discrepancies', async (req, res) => { ... });
+reconciliationRouter.get('/discrepancies', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json({ data: snapshot.discrepancies, total: snapshot.discrepancies.length });
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/reconciliation/discrepancies/:id
-// reconciliationRouter.get('/discrepancies/:id', async (req, res) => { ... });
+reconciliationRouter.get('/discrepancies/:id', async (req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    const discrepancy = snapshot.discrepancies.find((item) => item.id === req.params.id);
+    if (!discrepancy) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    res.json(discrepancy);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement POST /api/reconciliation/discrepancies/:id/resolve
-// reconciliationRouter.post('/discrepancies/:id/resolve', async (req, res) => { ... });
+reconciliationRouter.post('/discrepancies/:id/resolve', async (req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    const discrepancy = snapshot.discrepancies.find((item) => item.id === req.params.id);
+    if (!discrepancy) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    discrepancy.resolved = true;
+    discrepancy.resolutionNote = String(req.body?.resolutionNote ?? 'Resolved in dashboard');
+    res.json(discrepancy);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/reconciliation/duplicates
-// reconciliationRouter.get('/duplicates', async (req, res) => { ... });
+reconciliationRouter.get('/duplicates', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json({ data: snapshot.duplicates, total: snapshot.duplicates.length });
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/reconciliation/pipeline
-// reconciliationRouter.get('/pipeline', async (req, res) => { ... });
+reconciliationRouter.get('/pipeline', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json(snapshot.pipeline);
+  } catch (error) {
+    next(error);
+  }
+});

@@ -3,6 +3,7 @@ import type {
   ReconciliationResult,
   Discrepancy,
   PipelineQuality as PipelineQualityType,
+  DuplicateRecord,
   ARRResponse,
   NRRResponse,
   ChurnMetrics,
@@ -117,9 +118,9 @@ export function resolveDiscrepancy(
 
 export function getDuplicates(
   classification?: string,
-): Promise<ApiResponse<Discrepancy[]>> {
+): Promise<ApiResponse<DuplicateRecord[]>> {
   const qs = classification ? buildQueryString({ classification }) : '';
-  return request<ApiResponse<Discrepancy[]>>(`/reconciliation/duplicates${qs}`);
+  return request<ApiResponse<DuplicateRecord[]>>(`/reconciliation/duplicates${qs}`);
 }
 
 export function getPipelineQuality(): Promise<PipelineQualityType> {

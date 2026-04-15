@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { loadJSONL } from './json-loader.js';
 import { ProductEvent } from './types.js';
 
 /**
@@ -32,8 +34,7 @@ import { ProductEvent } from './types.js';
  * @returns Array of product events
  */
 export async function loadProductEvents(dataDir: string): Promise<ProductEvent[]> {
-  // TODO: Implement - load from product_events.jsonl using streaming loader
-  throw new Error('Not implemented');
+  return loadJSONL<ProductEvent>(join(dataDir, 'product_events.jsonl'));
 }
 
 /**
@@ -62,6 +63,82 @@ export async function aggregateUsageByAccount(
     }
   >
 > {
-  // TODO: Implement - aggregate events into per-account summaries
-  throw new Error('Not implemented');
+  const summaries = new Map<
+    string,
+    {
+      accountId: string;
+      days: Set<string>;
+      users: Set<string>;
+      features: Map<string, number>;
+      totalEvents: number;
+      firstHalf: number;
+      secondHalf: number;
+    }
+  >();
+
+  for (const event of events) {
+    const timestamp = new Date(event.timestamp);
+    if (timestamp < periodStart || timestamp > periodEnd) {
+      continue;
+    }
+
+    const summary =
+      summaries.get(event.account_id) ??
+      {
+        accountId: event.account_id,
+        days: new Set<string>(),
+        users: new Set<string>(),
+        features: new Map<string, number>(),
+        totalEvents: 0,
+        firstHalf: 0,
+        secondHalf: 0,
+      };
+
+    summary.days.add(event.timestamp.slice(0, 10));
+    summary.users.add(event.user_id);
+    summary.features.set(
+      event.feature,
+      (summary.features.get(event.feature) ?? 0) + 1,
+    );
+    summary.totalEvents += 1;
+
+    const midpoint =
+      periodStart.getTime() + (periodEnd.getTime() - periodStart.getTime()) / 2;
+    if (timestamp.getTime() <= midpoint) {
+      summary.firstHalf += 1;
+    } else {
+      summary.secondHalf += 1;
+    }
+
+    summaries.set(event.account_id, summary);
+  }
+
+  return new Map(
+    Array.from(summaries.entries()).map(([accountId, summary]) => {
+      const topFeatures = Array.from(summary.features.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([feature, count]) => ({ feature, count }));
+
+      const trend =
+        summary.secondHalf > summary.firstHalf * 1.1
+          ? 'increasing'
+          : summary.secondHalf < summary.firstHalf * 0.9
+            ? 'decreasing'
+            : 'stable';
+
+      return [
+        accountId,
+        {
+          accountId,
+          daysActive: summary.days.size,
+          uniqueUsers: summary.users.size,
+          uniqueFeatures: summary.features.size,
+          totalEvents: summary.totalEvents,
+          topFeatures,
+          trend,
+        },
+      ];
+    }),
+  );
 }

@@ -27,9 +27,22 @@ export interface ARRResponse {
   date: string;
   arr: ARRBreakdown;
   segments?: Record<string, ARRBreakdown>;
+  monthly: Array<{
+    month: string;
+    arr: number;
+    newBusiness: number;
+    expansion: number;
+    contraction: number;
+    churn: number;
+    recognizedRevenue: number;
+  }>;
+  planMix: Array<{
+    plan: string;
+    arr: number;
+  }>;
 }
 
-export interface RevenueOverview {
+export interface MetricsOverview {
   currentARR: number;
   previousARR: number;
   arrGrowthRate: number;
@@ -40,6 +53,9 @@ export interface RevenueOverview {
   cac: number;
   ltvCacRatio: number;
   paybackMonths: number;
+  customerCount: number;
+  discrepancyCount: number;
+  healthDistribution: Record<HealthGrade, number>;
 }
 
 // ── Churn ────────────────────────────────────────────────────────────────────
@@ -51,6 +67,8 @@ export interface ChurnMetrics {
   revenueChurnRate: number;
   churned: number;
   period: { start: string; end: string };
+  planBreakdown: Array<{ label: string; churnRate: number; revenue: number }>;
+  regionBreakdown: Array<{ label: string; churnRate: number; revenue: number }>;
 }
 
 // ── NRR ──────────────────────────────────────────────────────────────────────
@@ -76,6 +94,17 @@ export interface UnitEconomics {
   ltvCacRatio: number;
   paybackMonths: number;
   period: string;
+  byChannel: Array<{
+    channel: string;
+    cac: number;
+    ltv: number;
+    ltvCacRatio: number;
+    paybackMonths: number;
+    customersAcquired: number;
+    totalSpend: number;
+    flagged: boolean;
+  }>;
+  assumptions: string[];
 }
 
 // ── Cohorts ──────────────────────────────────────────────────────────────────
@@ -97,27 +126,32 @@ export interface CohortResponse {
 export type DiscrepancySeverity = 'critical' | 'high' | 'medium' | 'low';
 export type DiscrepancyType =
   | 'amount_mismatch'
-  | 'missing_record'
+  | 'missing_account'
   | 'date_mismatch'
   | 'status_mismatch'
-  | 'duplicate'
-  | 'classification_error';
-export type DiscrepancyStatus = 'open' | 'investigating' | 'resolved' | 'dismissed';
+  | 'duplicate_account'
+  | 'orphan_record'
+  | 'fx_discrepancy';
 
 export interface Discrepancy {
   id: string;
   type: DiscrepancyType;
   severity: DiscrepancySeverity;
-  status: DiscrepancyStatus;
   description: string;
-  systemA: string;
-  systemB: string;
-  valueA: string | number;
-  valueB: string | number;
-  delta: number;
-  customerId?: string;
+  sourceA: {
+    system: string;
+    recordId: string;
+    value: string | number | null;
+  };
+  sourceB: {
+    system: string;
+    recordId: string;
+    value: string | number | null;
+  };
+  customerName: string;
+  amount: number | null;
   detectedAt: string;
-  resolvedAt?: string;
+  resolved: boolean;
   resolutionNote?: string;
 }
 
@@ -128,7 +162,17 @@ export interface ReconciliationResult {
   matched: number;
   discrepancies: number;
   bySeverity: Record<DiscrepancySeverity, number>;
-  byType: Record<DiscrepancyType, number>;
+  byType: Record<string, number>;
+}
+
+export interface DuplicateRecord {
+  id: string;
+  customerName: string;
+  stripeMRR: number;
+  chargebeeMRR: number;
+  overlapDays: number;
+  classification: 'true_duplicate' | 'migration' | 'uncertain';
+  confidence: number;
 }
 
 // ── Pipeline ─────────────────────────────────────────────────────────────────
@@ -153,6 +197,7 @@ export interface PipelineQuality {
   zombieValue: number;
   stageDistribution: Record<string, { count: number; value: number }>;
   avgDaysInStage: Record<string, number>;
+  flaggedDeals: Array<PipelineDeal & { reason: string }>;
 }
 
 // ── Customer Health ──────────────────────────────────────────────────────────
@@ -231,18 +276,6 @@ export interface AuditEntry {
   metadata?: Record<string, unknown>;
 }
 
-// ── Metrics Overview ─────────────────────────────────────────────────────────
-
-export interface MetricsOverview {
-  arr: ARRBreakdown;
-  nrr: number;
-  churn: ChurnMetrics;
-  unitEconomics: UnitEconomics;
-  customerCount: number;
-  discrepancyCount: number;
-  healthDistribution: Record<HealthGrade, number>;
-}
-
 // ── Frontend-Specific Types ──────────────────────────────────────────────────
 
 export interface FilterState {
@@ -291,11 +324,7 @@ export interface SortState {
 
 export interface ApiResponse<T> {
   data: T;
-  meta?: {
-    page?: number;
-    limit?: number;
-    total?: number;
-  };
+  total?: number;
 }
 
 export interface ApiError {
@@ -312,6 +341,5 @@ export interface PaginationParams {
 export interface ReconciliationFilters extends PaginationParams {
   severity?: DiscrepancySeverity;
   type?: DiscrepancyType;
-  status?: DiscrepancyStatus;
   sort?: string;
 }
