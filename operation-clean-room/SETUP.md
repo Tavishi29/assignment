@@ -72,3 +72,15 @@ Copy `.env.example` to `.env` if you need to customize paths or ports. Defaults 
 - If ports are in use, check for other processes on 3001/5173
 - If pnpm install fails, ensure you're on Node 20+ (`node -v`)
 - The dashboard expects the backend to be running for API calls
+
+## Notes For Review
+
+- The backend exposes the board metrics under `/api/metrics/*`, reconciliation outputs under `/api/reconciliation/*`, scenario modeling under `/api/scenarios/*`, and audit evidence under `/api/audit`.
+- If you want a fast confidence check before opening the browser, run:
+
+```bash
+pnpm --filter @clean-room/data-engine test
+pnpm build
+```
+
+- The dashboard is optimized for a board-readiness walkthrough rather than admin CRUD flows, so the highest-value routes to review first are `/revenue`, `/discrepancies`, `/health`, and `/pipeline`.

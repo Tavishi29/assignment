@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getBoardSnapshot } from '../lib/board-service.js';
 
 export const metricsRouter = Router();
 
@@ -33,20 +34,68 @@ export const metricsRouter = Router();
  *   - Aggregate summary of all key metrics for the dashboard home page.
  */
 
-// TODO: Implement GET /api/metrics/arr
-// metricsRouter.get('/arr', async (req, res) => { ... });
+metricsRouter.get('/arr', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json(snapshot.arr);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/metrics/nrr
-// metricsRouter.get('/nrr', async (req, res) => { ... });
+metricsRouter.get('/nrr', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json(snapshot.nrr);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/metrics/churn
-// metricsRouter.get('/churn', async (req, res) => { ... });
+metricsRouter.get('/churn', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json(snapshot.churn);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/metrics/unit-economics
-// metricsRouter.get('/unit-economics', async (req, res) => { ... });
+metricsRouter.get('/unit-economics', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json(snapshot.unitEconomics);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/metrics/cohorts
-// metricsRouter.get('/cohorts', async (req, res) => { ... });
+metricsRouter.get('/cohorts', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json(snapshot.cohorts);
+  } catch (error) {
+    next(error);
+  }
+});
 
-// TODO: Implement GET /api/metrics/overview
-// metricsRouter.get('/overview', async (req, res) => { ... });
+metricsRouter.get('/overview', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json(snapshot.overview);
+  } catch (error) {
+    next(error);
+  }
+});
+
+metricsRouter.get('/customer-health', async (_req, res, next) => {
+  try {
+    const snapshot = await getBoardSnapshot();
+    res.json({
+      data: snapshot.health,
+      total: snapshot.health.length,
+    });
+  } catch (error) {
+    next(error);
+  }
+});

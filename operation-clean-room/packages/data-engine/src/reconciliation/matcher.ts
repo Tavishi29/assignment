@@ -1,3 +1,4 @@
+import { normalizeCompanyName } from '../utils/normalization.js';
 import type { MatchResult, MatchConfidence } from './types.js';
 
 /**
@@ -54,8 +55,42 @@ export async function matchEntities(
   sourceB: Record<string, unknown>[],
   options?: MatchOptions,
 ): Promise<MatchResult[]> {
-  // TODO: Implement cross-system entity matching
-  throw new Error('Not implemented');
+  const threshold = options?.threshold ?? 0.6;
+  const results: MatchResult[] = [];
+
+  for (const entityA of sourceA) {
+    let best: MatchResult | null = null;
+    for (const entityB of sourceB) {
+      const confidence = await calculateConfidence(entityA, entityB);
+      if (confidence.score < threshold) {
+        continue;
+      }
+
+      const candidate: MatchResult = {
+        entityA: {
+          id: String(entityA.id ?? entityA.customer_id ?? entityA.account_id ?? ''),
+          source: String(entityA.source ?? 'sourceA'),
+          ...entityA,
+        },
+        entityB: {
+          id: String(entityB.id ?? entityB.customer_id ?? entityB.account_id ?? ''),
+          source: String(entityB.source ?? 'sourceB'),
+          ...entityB,
+        },
+        confidence,
+      };
+
+      if (!best || candidate.confidence.score > best.confidence.score) {
+        best = candidate;
+      }
+    }
+
+    if (best) {
+      results.push(best);
+    }
+  }
+
+  return results;
 }
 
 /**
@@ -69,6 +104,70 @@ export async function calculateConfidence(
   entityA: Record<string, unknown>,
   entityB: Record<string, unknown>,
 ): Promise<MatchConfidence> {
-  // TODO: Implement composite confidence scoring
-  throw new Error('Not implemented');
+  const matchedFields: string[] = [];
+  const unmatchedFields: string[] = [];
+
+  const idsA = [entityA.id, entityA.customer_id, entityA.account_id].filter(Boolean);
+  const idsB = [entityB.id, entityB.customer_id, entityB.account_id].filter(Boolean);
+  const hasIdMatch = idsA.some((id) => idsB.includes(id));
+
+  if (hasIdMatch) {
+    matchedFields.push('id');
+  } else {
+    unmatchedFields.push('id');
+  }
+
+  const domainA = String(entityA.domain ?? entityA.website ?? entityA.email ?? '')
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split('/')[0]!
+    .split('@')
+    .pop()!;
+  const domainB = String(entityB.domain ?? entityB.website ?? entityB.email ?? '')
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split('/')[0]!
+    .split('@')
+    .pop()!;
+  const hasDomainMatch = Boolean(domainA && domainB && domainA === domainB);
+
+  if (hasDomainMatch) {
+    matchedFields.push('domain');
+  } else {
+    unmatchedFields.push('domain');
+  }
+
+  const nameA = normalizeCompanyName(
+    String(entityA.name ?? entityA.company ?? entityA.customer_name ?? entityA.account_name ?? ''),
+  );
+  const nameB = normalizeCompanyName(
+    String(entityB.name ?? entityB.company ?? entityB.customer_name ?? entityB.account_name ?? ''),
+  );
+
+  const tokensA = new Set(nameA.split(' ').filter(Boolean));
+  const tokensB = new Set(nameB.split(' ').filter(Boolean));
+  const intersection = Array.from(tokensA).filter((token) => tokensB.has(token)).length;
+  const union = new Set([...tokensA, ...tokensB]).size;
+  const jaccard = union === 0 ? 0 : intersection / union;
+  const exactName = nameA.length > 0 && nameA === nameB ? 1 : 0;
+  const nameScore = Math.max(jaccard, exactName);
+
+  if (nameScore >= 0.5) {
+    matchedFields.push('name');
+  } else {
+    unmatchedFields.push('name');
+  }
+
+  const score = Math.min(
+    1,
+    (hasIdMatch ? 0.2 : 0) + (hasDomainMatch ? 0.45 : 0) + nameScore * 0.55,
+  );
+
+  return {
+    score,
+    matchedFields,
+    unmatchedFields,
+  };
 }

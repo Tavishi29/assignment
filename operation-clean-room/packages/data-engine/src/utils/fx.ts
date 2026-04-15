@@ -28,6 +28,41 @@ export function convertToUSD(
   date: Date,
   rates: FXRate[],
 ): number {
-  // TODO: Implement - handle missing dates (weekends/holidays), currency lookup
-  throw new Error('Not implemented');
+  const normalizedCurrency = currency.toUpperCase();
+  if (normalizedCurrency === 'USD') {
+    return amount;
+  }
+
+  const getRateValue = (rate: FXRate): number => {
+    switch (normalizedCurrency) {
+      case 'EUR':
+        return rate.eur_usd;
+      case 'GBP':
+        return rate.gbp_usd;
+      case 'JPY':
+        return rate.jpy_usd;
+      case 'AUD':
+        return rate.aud_usd;
+      default:
+        throw new Error(`Unsupported currency: ${currency}`);
+    }
+  };
+
+  if (!['EUR', 'GBP', 'JPY', 'AUD'].includes(normalizedCurrency)) {
+    throw new Error(`Unsupported currency: ${currency}`);
+  }
+
+  for (let lookback = 0; lookback <= 5; lookback += 1) {
+    const lookupDate = new Date(date);
+    lookupDate.setUTCDate(lookupDate.getUTCDate() - lookback);
+    const isoDate = lookupDate.toISOString().slice(0, 10);
+    const rate = rates.find((entry) => entry.date === isoDate);
+    if (rate) {
+      return amount * getRateValue(rate);
+    }
+  }
+
+  throw new Error(
+    `No FX rate available for ${currency} near ${date.toISOString().slice(0, 10)}`,
+  );
 }

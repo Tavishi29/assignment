@@ -31,8 +31,17 @@
  * @returns Normalized name suitable for comparison
  */
 export function normalizeCompanyName(name: string): string {
-  // TODO: Implement company name normalization
-  throw new Error('Not implemented');
+  return name
+    .toLowerCase()
+    .replace(/^the\s+/i, '')
+    .replace(/&/g, ' and ')
+    .replace(/[.,/#!$%^*;:{}=_`~()'"[\]-]/g, ' ')
+    .replace(
+      /\b(incorporated|inc|corporation|corporation|corp|company|co|limited|ltd|llc|gmbh|ag|sa|sas|bv|nv|pte|pty|holdings|holding|group|systems|solutions|technologies|technology)\b/g,
+      ' ',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
@@ -54,6 +63,16 @@ export function normalizeCompanyName(name: string): string {
  * @returns Amount normalized to major currency units (e.g., dollars, not cents)
  */
 export function normalizeAmount(amount: number, currency: string): number {
-  // TODO: Implement amount normalization
-  throw new Error('Not implemented');
+  const normalizedCurrency = currency.toUpperCase();
+  const zeroDecimalCurrencies = new Set(['JPY', 'KRW']);
+
+  if (zeroDecimalCurrencies.has(normalizedCurrency)) {
+    return amount;
+  }
+
+  if (Number.isInteger(amount) && Math.abs(amount) >= 10_000) {
+    return amount / 100;
+  }
+
+  return amount;
 }

@@ -43,6 +43,47 @@ export function parseAmbiguousDate(
     formatHint?: 'DD/MM/YYYY' | 'MM/DD/YYYY';
   },
 ): Date {
-  // TODO: Implement ambiguous date parsing with contextual disambiguation
-  throw new Error('Not implemented');
+  const trimmed = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    return new Date(trimmed);
+  }
+
+  const parts = trimmed.split(/[/. -]/).filter(Boolean);
+  if (parts.length !== 3) {
+    throw new Error(`Unsupported date format: ${dateStr}`);
+  }
+
+  const [firstRaw = '', secondRaw = '', yearRaw = ''] = parts;
+  const first = Number(firstRaw);
+  const second = Number(secondRaw);
+  const year = yearRaw.length === 2 ? 2000 + Number(yearRaw) : Number(yearRaw);
+
+  let day = first;
+  let month = second;
+
+  if (context?.formatHint === 'MM/DD/YYYY') {
+    day = second;
+    month = first;
+  } else if (first > 12) {
+    day = first;
+    month = second;
+  } else if (second > 12) {
+    day = second;
+    month = first;
+  } else if (context?.neighborDates?.some((candidate) => {
+    const neighborParts = candidate.split(/[/. -]/).filter(Boolean);
+    return neighborParts.length === 3 && Number(neighborParts[0]) > 12;
+  })) {
+    day = first;
+    month = second;
+  } else {
+    day = second;
+    month = first;
+  }
+
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error(`Failed to parse date: ${dateStr}`);
+  }
+  return parsed;
 }

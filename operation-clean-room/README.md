@@ -71,6 +71,24 @@ This is NOT a speed test. We care about:
 
 See `SETUP.md` for installation instructions.
 
+## What Was Implemented
+
+- A reusable `data-engine` snapshot layer that ingests Stripe, Chargebee, legacy billing, Salesforce, product events, support, NPS, FX, marketing, and partner data into one board-oriented view.
+- Reconciliation APIs for discrepancies, duplicate-account detection, pipeline quality analysis, scenario presets, and audit-trail drill-through.
+- A working React dashboard for revenue, discrepancies, cohorts, customer health, pipeline QA, scenarios, and audit evidence.
+- Completed assumptions and architecture documentation in `docs/ASSUMPTIONS_TEMPLATE.md` and `docs/ARCHITECTURE_TEMPLATE.md`.
+
+## Validation
+
+The implementation was validated with:
+
+```bash
+pnpm --filter @clean-room/data-engine test
+pnpm build
+```
+
+The built data-engine snapshot was also invoked directly to confirm that the packaged runtime can load the shared data exports and produce board metrics.
+
 ## Use of AI Tools
 
 You are free to use any AI tools including Claude Code, GitHub Copilot, ChatGPT, etc. We expect and encourage this. What we evaluate is your judgment, problem-solving approach, and the decisions you make — not whether you typed every character yourself.

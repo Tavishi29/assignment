@@ -1,3 +1,4 @@
+import { convertToUSD } from '../utils/fx.js';
 import type { RevenueReconciliationResult } from './types.js';
 import type { ChargebeeSubscription, StripePayment, FXRate } from '../ingestion/types.js';
 
@@ -61,6 +62,132 @@ export async function reconcileRevenue(
   fxRates: FXRate[],
   options: RevenueReconciliationOptions,
 ): Promise<RevenueReconciliationResult> {
-  // TODO: Implement revenue reconciliation logic
-  throw new Error('Not implemented');
+  const lineItems = new Map<
+    string,
+    {
+      customerId: string;
+      customerName: string;
+      expected: number;
+      actual: number;
+      reason: string;
+    }
+  >();
+
+  const periodDays =
+    (options.endDate.getTime() - options.startDate.getTime()) / 86_400_000;
+  let expectedRevenue = 0;
+  let actualRevenue = 0;
+  let prorationImpact = 0;
+  let fxDifferences = 0;
+
+  for (const subscription of subscriptions) {
+    if (!options.includeTrials && subscription.status === 'in_trial') {
+      continue;
+    }
+
+    const overlapStart = Math.max(
+      new Date(subscription.current_term_start).getTime(),
+      options.startDate.getTime(),
+    );
+    const overlapEnd = Math.min(
+      new Date(subscription.current_term_end).getTime(),
+      options.endDate.getTime(),
+    );
+
+    if (overlapEnd <= overlapStart) {
+      continue;
+    }
+
+    const overlapDays = (overlapEnd - overlapStart) / 86_400_000 + 1;
+    const overlapRatio = Math.min(1, overlapDays / periodDays);
+    const addons = subscription.addons.reduce(
+      (sum, addon) => sum + addon.quantity * addon.unit_price,
+      0,
+    );
+    let expectedNative = (subscription.mrr + addons) * overlapRatio;
+    const planChange = subscription.plan_changes.find((change) => {
+      const changeDate = new Date(change.change_date);
+      return changeDate >= options.startDate && changeDate < options.endDate;
+    });
+
+    if (planChange?.proration_amount) {
+      expectedNative -= planChange.proration_amount;
+      prorationImpact += planChange.proration_amount;
+    }
+
+    const expectedUSD = convertToUSD(
+      expectedNative,
+      subscription.plan.currency,
+      options.startDate,
+      fxRates,
+    );
+    expectedRevenue += expectedUSD;
+
+    const key = subscription.customer.customer_id;
+    const item = lineItems.get(key) ?? {
+      customerId: key,
+      customerName: subscription.customer.company,
+      expected: 0,
+      actual: 0,
+      reason: planChange ? 'Plan change proration' : 'Recurring billing',
+    };
+    item.expected += expectedUSD;
+    lineItems.set(key, item);
+  }
+
+  for (const payment of payments) {
+    const paymentDate = new Date(payment.payment_date);
+    if (paymentDate < options.startDate || paymentDate >= options.endDate) {
+      continue;
+    }
+
+    if (!['succeeded', 'refunded', 'disputed'].includes(payment.status)) {
+      continue;
+    }
+
+    const actualUSD = convertToUSD(payment.amount, payment.currency, paymentDate, fxRates);
+    actualRevenue += actualUSD;
+    if (payment.currency.toUpperCase() !== 'USD') {
+      fxDifferences += actualUSD - payment.amount;
+    }
+
+    const key = payment.customer_id;
+    const item = lineItems.get(key) ?? {
+      customerId: key,
+      customerName: payment.customer_name,
+      expected: 0,
+      actual: 0,
+      reason: payment.description ?? 'Payment',
+    };
+    item.actual += actualUSD;
+    lineItems.set(key, item);
+  }
+
+  const materializedLineItems = Array.from(lineItems.values()).map((item) => ({
+    customerId: item.customerId,
+    customerName: item.customerName,
+    expected: Math.round(item.expected),
+    actual: Math.round(item.actual),
+    difference: Math.round(item.actual - item.expected),
+    reason: item.reason,
+  }));
+
+  const difference = actualRevenue - expectedRevenue;
+
+  return {
+    expectedRevenue: Math.round(expectedRevenue),
+    actualRevenue: Math.round(actualRevenue),
+    difference: Math.round(difference),
+    differencePercent: expectedRevenue === 0 ? 0 : (difference / expectedRevenue) * 100,
+    lineItems: materializedLineItems,
+    breakdown: {
+      prorations: Math.round(prorationImpact),
+      discounts: 0,
+      fxDifferences: Math.round(fxDifferences),
+      timingDifferences: 0,
+      unexplained: Math.round(
+        difference - prorationImpact - fxDifferences,
+      ),
+    },
+  };
 }
