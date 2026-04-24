@@ -14,6 +14,16 @@ export function RevenueSummary() {
   const nrr = useApi(['nrr'], () => getNRR({ startDate: '', endDate: '' }));
   const churn = useApi(['churn'], () => getChurn({ startDate: '', endDate: '' }));
   const unitEconomics = useApi(['unit-economics'], () => getUnitEconomics('2025-Q1'));
+  const arrMonthly = arr.data?.monthly ?? [];
+  const [selectedMonth, setSelectedMonth] = useState('');
+
+  const selectedMonthRow = useMemo(() => {
+    if (arrMonthly.length === 0) {
+      return undefined;
+    }
+
+    return arrMonthly.find((row) => row.month === selectedMonth) ?? arrMonthly[arrMonthly.length - 1];
+  }, [arrMonthly, selectedMonth]);
 
   if (
     overview.isLoading ||
@@ -74,11 +84,6 @@ export function RevenueSummary() {
     label: item.plan,
     arr: item.arr,
   }));
-  const [selectedMonth, setSelectedMonth] = useState(arrData.monthly[arrData.monthly.length - 1]?.month ?? '');
-  const selectedMonthRow = useMemo(
-    () => arrData.monthly.find((row) => row.month === selectedMonth) ?? arrData.monthly[arrData.monthly.length - 1],
-    [arrData.monthly, selectedMonth],
-  );
 
   return (
     <div className="space-y-6 p-6">
@@ -150,7 +155,7 @@ export function RevenueSummary() {
               </p>
             </div>
             <select
-              value={selectedMonth}
+              value={selectedMonth || arrData.monthly[arrData.monthly.length - 1]?.month || ''}
               onChange={(event) => setSelectedMonth(event.target.value)}
               className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200"
             >

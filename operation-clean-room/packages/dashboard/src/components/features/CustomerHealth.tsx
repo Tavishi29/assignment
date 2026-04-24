@@ -10,6 +10,16 @@ import { formatCurrency } from '@/lib/format';
 export function CustomerHealth() {
   const health = useApi(['customer-health'], () => getCustomerHealth());
   const [searchParams] = useSearchParams();
+  const selectedCustomerId = searchParams.get('customerId');
+  const healthDataRows = health.data?.data ?? [];
+  const filteredCustomers = useMemo(
+    () =>
+      selectedCustomerId
+        ? healthDataRows.filter((customer) => customer.customerId === selectedCustomerId)
+        : healthDataRows,
+    [healthDataRows, selectedCustomerId],
+  );
+  const atRisk = filteredCustomers.filter((customer) => customer.healthScore < 50);
 
   if (health.isLoading) {
     return (
@@ -28,16 +38,6 @@ export function CustomerHealth() {
   }
 
   const healthData = health.data;
-
-  const selectedCustomerId = searchParams.get('customerId');
-  const filteredCustomers = useMemo(
-    () =>
-      selectedCustomerId
-        ? healthData.data.filter((customer) => customer.customerId === selectedCustomerId)
-        : healthData.data,
-    [healthData.data, selectedCustomerId],
-  );
-  const atRisk = filteredCustomers.filter((customer) => customer.healthScore < 50);
 
   return (
     <div className="space-y-6 p-6">
