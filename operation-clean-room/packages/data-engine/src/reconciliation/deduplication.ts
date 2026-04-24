@@ -126,7 +126,6 @@ export async function detectDuplicates(
 
       const stripeStart = new Date(stripeRecord.startDate);
       const stripeEnd = new Date(stripeRecord.endDate ?? stripeRecord.startDate);
-      stripeEnd.setUTCDate(stripeEnd.getUTCDate() + 30);
 
       const chargebeeStart = new Date(chargebeeRecord.created_at);
       const chargebeeEnd = new Date(

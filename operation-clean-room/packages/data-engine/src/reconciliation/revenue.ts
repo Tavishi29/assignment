@@ -1,6 +1,7 @@
 import { convertToUSD } from '../utils/fx.js';
 import type { RevenueReconciliationResult } from './types.js';
 import type { ChargebeeSubscription, StripePayment, FXRate } from '../ingestion/types.js';
+import { addMonths, startOfMonth } from 'date-fns';
 
 /**
  * Revenue reconciliation across billing systems.
@@ -47,6 +48,25 @@ export interface RevenueReconciliationOptions {
   includeTrials?: boolean;
 }
 
+function getStripeBillingPeriodMonths(description: string | null | undefined): number {
+  const normalized = (description ?? '').toLowerCase();
+  if (
+    normalized.includes('annual') ||
+    normalized.includes('annually') ||
+    normalized.includes('yearly') ||
+    /\b12[\s-]?month\b/.test(normalized) ||
+    /\b12[\s-]?mo\b/.test(normalized)
+  ) {
+    return 12;
+  }
+
+  return 1;
+}
+
+function isBillableChargebeeSubscription(subscription: ChargebeeSubscription): boolean {
+  return ['active', 'non_renewing', 'cancelled'].includes(subscription.status);
+}
+
 /**
  * Reconcile expected subscription revenue against actual payment revenue.
  *
@@ -82,6 +102,9 @@ export async function reconcileRevenue(
 
   for (const subscription of subscriptions) {
     if (!options.includeTrials && subscription.status === 'in_trial') {
+      continue;
+    }
+    if (!isBillableChargebeeSubscription(subscription)) {
       continue;
     }
 
@@ -137,20 +160,33 @@ export async function reconcileRevenue(
 
   for (const payment of payments) {
     const paymentDate = new Date(payment.payment_date);
-    if (paymentDate < options.startDate || paymentDate >= options.endDate) {
+    if (payment.status !== 'succeeded') {
       continue;
     }
 
-    if (!['succeeded', 'refunded', 'disputed'].includes(payment.status)) {
+    const billingPeriodMonths = getStripeBillingPeriodMonths(payment.description);
+    const monthlyNativeAmount = payment.amount / billingPeriodMonths;
+    let recognizedPaymentUSD = 0;
+
+    for (let offset = 0; offset < billingPeriodMonths; offset += 1) {
+      const serviceMonth = startOfMonth(addMonths(paymentDate, offset));
+      const serviceMonthEnd = addMonths(serviceMonth, 1);
+      if (serviceMonthEnd <= options.startDate || serviceMonth >= options.endDate) {
+        continue;
+      }
+
+      const monthlyActualUSD = convertToUSD(monthlyNativeAmount, payment.currency, paymentDate, fxRates);
+      recognizedPaymentUSD += monthlyActualUSD;
+      if (payment.currency.toUpperCase() !== 'USD') {
+        fxDifferences += monthlyActualUSD - monthlyNativeAmount;
+      }
+    }
+
+    if (recognizedPaymentUSD === 0) {
       continue;
     }
 
-    const actualUSD = convertToUSD(payment.amount, payment.currency, paymentDate, fxRates);
-    actualRevenue += actualUSD;
-    if (payment.currency.toUpperCase() !== 'USD') {
-      fxDifferences += actualUSD - payment.amount;
-    }
-
+    actualRevenue += recognizedPaymentUSD;
     const key = payment.customer_id;
     const item = lineItems.get(key) ?? {
       customerId: key,
@@ -159,7 +195,7 @@ export async function reconcileRevenue(
       actual: 0,
       reason: payment.description ?? 'Payment',
     };
-    item.actual += actualUSD;
+    item.actual += recognizedPaymentUSD;
     lineItems.set(key, item);
   }
 

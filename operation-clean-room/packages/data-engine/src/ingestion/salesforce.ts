@@ -2,6 +2,35 @@ import { join } from 'node:path';
 import { loadCSV } from './csv-loader.js';
 import { SalesforceOpportunity, SalesforceAccount } from './types.js';
 
+function parseEscalatorAcv(note: string, totalAmount: number, termMonths: number): number {
+  const normalized = note.trim();
+  if (!normalized) {
+    return Math.round((totalAmount / Math.max(termMonths, 12)) * 12);
+  }
+
+  const yearlyMatches = Array.from(
+    normalized.matchAll(/Y(\d+)\s*[:\-]?\s*\$?(\d+(?:\.\d+)?)K?/gi),
+  );
+  if (yearlyMatches.length > 0) {
+    const firstYearAmount = Number(yearlyMatches[0]?.[2] ?? '0');
+    return Math.round(firstYearAmount * 1000);
+  }
+
+  const annualEscalatorMatch = normalized.match(
+    /annual escalator:\s*Y1\s*\$?(\d+(?:\.\d+)?)K/iu,
+  );
+  if (annualEscalatorMatch) {
+    return Math.round(Number(annualEscalatorMatch[1] ?? '0') * 1000);
+  }
+
+  const rampMatch = normalized.match(/ramp:\s*Y1\s*\$?(\d+(?:\.\d+)?)K/iu);
+  if (rampMatch) {
+    return Math.round(Number(rampMatch[1] ?? '0') * 1000);
+  }
+
+  return Math.round((totalAmount / Math.max(termMonths, 12)) * 12);
+}
+
 /**
  * Load and normalize Salesforce CRM data (Opportunities and Accounts).
  *
@@ -77,13 +106,9 @@ export async function loadSalesforceData(
         const termMonths = Number(row.contract_term_months);
         const baseAcv = Math.round((Number(row.amount) / Math.max(termMonths, 12)) * 12);
         const note = row.next_step || '';
-        const escalatorMatch = note.match(/Y1[:\s$]+(\d+(?:\.\d+)?)K?/i);
-        const annualEscalatorMatch = note.match(/\$?(\d+(?:\.\d+)?)K/i);
-        const parsedAcv = escalatorMatch
-          ? Math.round(Number(escalatorMatch[1]) * 1000)
-          : annualEscalatorMatch
-            ? Math.round(Number(annualEscalatorMatch[1]) * 1000)
-            : baseAcv;
+        const parsedAcv = note
+          ? parseEscalatorAcv(note, Number(row.amount), termMonths)
+          : baseAcv;
 
         return {
           opportunity_id: row.opportunity_id,

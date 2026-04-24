@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getCustomerHealth } from '@/api/client';
 import { useApi } from '@/hooks/useApi';
 import { Table } from '@/components/ui/Table';
@@ -7,6 +9,7 @@ import { formatCurrency } from '@/lib/format';
 
 export function CustomerHealth() {
   const health = useApi(['customer-health'], () => getCustomerHealth());
+  const [searchParams] = useSearchParams();
 
   if (health.isLoading) {
     return (
@@ -24,7 +27,17 @@ export function CustomerHealth() {
     );
   }
 
-  const atRisk = health.data.data.filter((customer) => customer.healthScore < 50);
+  const healthData = health.data;
+
+  const selectedCustomerId = searchParams.get('customerId');
+  const filteredCustomers = useMemo(
+    () =>
+      selectedCustomerId
+        ? healthData.data.filter((customer) => customer.customerId === selectedCustomerId)
+        : healthData.data,
+    [healthData.data, selectedCustomerId],
+  );
+  const atRisk = filteredCustomers.filter((customer) => customer.healthScore < 50);
 
   return (
     <div className="space-y-6 p-6">
@@ -37,7 +50,7 @@ export function CustomerHealth() {
       <div className="grid gap-4 md:grid-cols-4">
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
           <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Accounts scored</p>
-          <p className="mt-2 text-2xl font-semibold text-white">{health.data.data.length}</p>
+          <p className="mt-2 text-2xl font-semibold text-white">{filteredCustomers.length}</p>
         </div>
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
           <p className="text-xs uppercase tracking-[0.2em] text-slate-500">High risk</p>
@@ -46,7 +59,7 @@ export function CustomerHealth() {
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
           <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Worst score</p>
           <p className="mt-2 text-2xl font-semibold text-white">
-            {Math.min(...health.data.data.map((item) => item.healthScore))}
+            {Math.min(...healthData.data.map((item) => item.healthScore))}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
@@ -60,7 +73,7 @@ export function CustomerHealth() {
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
         <h3 className="mb-4 text-lg font-semibold text-white">At-risk customer register</h3>
         <Table
-          data={health.data.data}
+          data={filteredCustomers}
           rowKey={(row) => row.customerId}
           columns={[
             { key: 'name', label: 'Customer' },

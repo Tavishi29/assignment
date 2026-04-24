@@ -94,6 +94,9 @@ export interface UnitEconomics {
   ltvCacRatio: number;
   paybackMonths: number;
   period: string;
+  organicCustomers: number;
+  organicCustomerShare: number;
+  acquisitionWindowMonths: number;
   byChannel: Array<{
     channel: string;
     cac: number;
@@ -271,6 +274,8 @@ export interface AuditEntry {
   entity: string;
   entityId: string;
   userId: string;
+  customerName: string;
+  customerId: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   metadata?: Record<string, unknown>;

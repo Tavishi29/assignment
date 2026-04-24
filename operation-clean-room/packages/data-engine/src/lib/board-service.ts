@@ -45,6 +45,8 @@ interface AuditEntryView {
   entity: string;
   entityId: string;
   userId: string;
+  customerName: string;
+  customerId: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   metadata?: Record<string, unknown>;
@@ -116,6 +118,9 @@ interface BoardSnapshot {
     ltvCacRatio: number;
     paybackMonths: number;
     period: string;
+    organicCustomers: number;
+    organicCustomerShare: number;
+    acquisitionWindowMonths: number;
     byChannel: Array<{
       channel: string;
       cac: number;
@@ -250,6 +255,29 @@ function inferPlanFromText(text: string | null | undefined): string {
   if (normalized.includes('starter') || normalized.includes('basic')) return 'Starter';
   if (normalized.includes('meridian')) return 'Meridian Legacy';
   return 'Unknown';
+}
+
+function getStripeBillingPeriodMonths(description: string | null | undefined): number {
+  const normalized = (description ?? '').toLowerCase();
+  if (
+    normalized.includes('annual') ||
+    normalized.includes('annually') ||
+    normalized.includes('yearly') ||
+    /\b12[\s-]?month\b/.test(normalized) ||
+    /\b12[\s-]?mo\b/.test(normalized)
+  ) {
+    return 12;
+  }
+
+  return 1;
+}
+
+function isStripeRevenuePayment(payment: StripePayment): boolean {
+  return payment.status === 'succeeded';
+}
+
+function isChargebeeRevenueSubscription(subscription: ChargebeeSubscription): boolean {
+  return ['active', 'non_renewing', 'cancelled'].includes(subscription.status);
 }
 
 function inferRegion(account?: SalesforceAccount): string {
@@ -393,25 +421,37 @@ function buildSnapshots(
   fxRates: FXRate[],
 ): MonthlyCustomerSnapshot[] {
   const snapshots = new Map<string, MonthlyCustomerSnapshot>();
+  const currentMonth = startOfMonth(new Date('2025-03-31'));
+  const earliestMonth = startOfMonth(new Date('2024-01-01'));
 
   for (const payment of stripePayments) {
-    if (!['succeeded', 'refunded', 'disputed'].includes(payment.status)) continue;
+    if (!isStripeRevenuePayment(payment)) continue;
     const date = new Date(payment.payment_date);
-    if (date < new Date('2024-01-01')) continue;
-    const month = toMonth(date);
-    const key = `${normalizeCompanyName(payment.customer_name)}:${month}:stripe`;
-    const usdCents = currencyAmountToUsdCents(payment.amount, payment.currency, date, fxRates);
-    const snapshot = getOrCreate(snapshots, key, () => ({
-      customerKey: normalizeCompanyName(payment.customer_name),
-      customerName: payment.customer_name,
-      system: 'stripe',
-      month,
-      mrr: 0,
-      arr: 0,
-      plan: inferPlanFromText(payment.description),
-    }));
-    snapshot.mrr += usdCents;
-    snapshot.arr = snapshot.mrr * 12;
+    const billingPeriodMonths = getStripeBillingPeriodMonths(payment.description);
+    const customerKey = normalizeCompanyName(payment.customer_name);
+    const monthlyUsdCents = Math.round(
+      currencyAmountToUsdCents(payment.amount, payment.currency, date, fxRates) / billingPeriodMonths,
+    );
+
+    for (let offset = 0; offset < billingPeriodMonths; offset += 1) {
+      const serviceMonth = startOfMonth(addMonths(date, offset));
+      if (serviceMonth.getTime() < earliestMonth.getTime()) continue;
+      if (serviceMonth.getTime() > currentMonth.getTime()) continue;
+
+      const month = toMonth(serviceMonth);
+      const key = `${customerKey}:${month}:stripe`;
+      const snapshot = getOrCreate(snapshots, key, () => ({
+        customerKey,
+        customerName: payment.customer_name,
+        system: 'stripe',
+        month,
+        mrr: 0,
+        arr: 0,
+        plan: inferPlanFromText(payment.description),
+      }));
+      snapshot.mrr += monthlyUsdCents;
+      snapshot.arr = snapshot.mrr * 12;
+    }
   }
 
   for (const invoice of legacyInvoices) {
@@ -432,10 +472,8 @@ function buildSnapshots(
     snapshot.arr = snapshot.mrr * 12;
   }
 
-  const currentMonth = startOfMonth(new Date('2025-03-31'));
-  const earliestMonth = startOfMonth(new Date('2024-01-01'));
-
   for (const subscription of chargebeeSubscriptions) {
+    if (!isChargebeeRevenueSubscription(subscription)) continue;
     const start = startOfMonth(new Date(subscription.created_at));
     const end = startOfMonth(
       new Date(subscription.cancelled_at ?? subscription.current_term_end),
@@ -478,6 +516,10 @@ function buildAccountIndex(accounts: SalesforceAccount[]): Map<string, Salesforc
     index.set(normalizeCompanyName(account.account_name), account);
   }
   return index;
+}
+
+function shiftMonth(month: string, delta: number): string {
+  return format(addMonths(new Date(`${month}-01T00:00:00Z`), delta), 'yyyy-MM');
 }
 
 export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
@@ -588,6 +630,8 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
     recognizedRevenue: 0,
   };
   const previousMonth = monthly[monthly.length - 2] ?? currentMonth;
+  const annualEndMonth = currentMonth.month;
+  const annualStartMonth = shiftMonth(annualEndMonth, -12);
 
   const customerCurrentArr = new Map<string, { name: string; arr: number; plan: string }>();
   for (const [customerKey, history] of customerMonthMap.entries()) {
@@ -611,8 +655,8 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
     matchedAccounts.set(customerKey, accountByNormalizedName.get(customerKey));
   }
 
-  const quarterStart = '2024-12';
-  const quarterEnd = '2025-03';
+  const nrrStartMonth = annualStartMonth;
+  const nrrEndMonth = annualEndMonth;
   let startingRevenue = 0;
   let endingRevenue = 0;
   let expansion = 0;
@@ -621,8 +665,8 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
   const segmentNrr = new Map<string, { start: number; end: number; expansion: number; contraction: number; churn: number }>();
 
   for (const [customerKey, history] of customerMonthMap.entries()) {
-    const start = history.get(quarterStart)?.arr ?? 0;
-    const end = history.get(quarterEnd)?.arr ?? 0;
+    const start = history.get(nrrStartMonth)?.arr ?? 0;
+    const end = history.get(nrrEndMonth)?.arr ?? 0;
     const segment = matchedAccounts.get(customerKey)?.segment ?? 'unmapped';
     const segmentBucket = getOrCreate(segmentNrr, segment, () => ({
       start: 0,
@@ -656,12 +700,12 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
       : ((startingRevenue + expansion - contraction - churnAmount) / startingRevenue) * 100;
 
   const churnedCustomers = Array.from(customerMonthMap.values()).filter(
-    (history) => (history.get(quarterStart)?.arr ?? 0) > 0 && (history.get(quarterEnd)?.arr ?? 0) === 0,
+    (history) => (history.get(nrrStartMonth)?.arr ?? 0) > 0 && (history.get(nrrEndMonth)?.arr ?? 0) === 0,
   );
   const planBreakdown = new Map<string, { lost: number; base: number }>();
   const regionBreakdown = new Map<string, { lost: number; base: number }>();
   for (const [customerKey, history] of customerMonthMap.entries()) {
-    const start = history.get(quarterStart)?.arr ?? 0;
+    const start = history.get(nrrStartMonth)?.arr ?? 0;
     if (start === 0) continue;
     const current = customerCurrentArr.get(customerKey);
     const account = matchedAccounts.get(customerKey);
@@ -671,7 +715,7 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
     const regionBucket = getOrCreate(regionBreakdown, regionKey, () => ({ lost: 0, base: 0 }));
     planBucket.base += start;
     regionBucket.base += start;
-    if ((history.get(quarterEnd)?.arr ?? 0) === 0) {
+    if ((history.get(nrrEndMonth)?.arr ?? 0) === 0) {
       planBucket.lost += start;
       regionBucket.lost += start;
     }
@@ -679,18 +723,21 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
 
   const unitEconomicsPeriod = '2025-Q1';
   const q1Marketing = marketingSpend.filter((row) => row.period >= '2025-01' && row.period <= '2025-03');
+  const trailingSpendWindow = marketingSpend.filter(
+    (row) => row.period >= '2024-10' && row.period <= '2025-03',
+  );
   const newCustomersQ1 = Array.from(customerMonthMap.values()).filter((history) => {
     const firstMonth = Array.from(history.keys()).sort()[0];
     return firstMonth !== undefined && firstMonth >= '2025-01' && firstMonth <= '2025-03';
   }).length;
-  const totalSpend = q1Marketing.reduce((sum, row) => sum + row.spend, 0);
+  const totalSpend = trailingSpendWindow.reduce((sum, row) => sum + row.spend, 0);
   const cac = newCustomersQ1 === 0 ? 0 : totalSpend / newCustomersQ1;
   const arpaMonthly = customerCurrentArr.size === 0 ? 0 : currentMonth.arr / 12 / customerCurrentArr.size / 100;
-  const monthlyChurnRate = startingRevenue === 0 ? 0.02 : churnAmount / startingRevenue / 3;
+  const monthlyChurnRate = startingRevenue === 0 ? 0.02 : churnAmount / startingRevenue / 12;
   const ltv = monthlyChurnRate <= 0 ? 0 : arpaMonthly / monthlyChurnRate;
   const grossMargin = 0.74;
   const paybackMonths = arpaMonthly <= 0 ? 0 : cac / (arpaMonthly * grossMargin);
-  const byChannel = q1Marketing.map((row) => {
+  const byChannel = trailingSpendWindow.map((row) => {
     const channelCac = row.conversions === 0 ? 0 : row.spend / row.conversions;
     const channelLtv = ltv;
     return {
@@ -708,6 +755,15 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
         row.attributed_revenue === 0,
     };
   });
+  const organicCustomers = trailingSpendWindow
+    .filter((row) => row.channel.toLowerCase() === 'organic')
+    .reduce((sum, row) => sum + row.conversions, 0);
+  const totalAttributedCustomers = trailingSpendWindow.reduce(
+    (sum, row) => sum + row.conversions,
+    0,
+  );
+  const organicCustomerShare =
+    totalAttributedCustomers === 0 ? 0 : (organicCustomers / totalAttributedCustomers) * 100;
 
   const cohortsMap = new Map<string, { size: number; baseline: number; months: number[]; revenue: number[] }>();
   for (const history of customerMonthMap.values()) {
@@ -938,6 +994,10 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
     entity: discrepancy.type,
     entityId: discrepancy.id,
     userId: 'system.clean-room',
+    customerName: discrepancy.customerName,
+    customerId:
+      accountByNormalizedName.get(normalizeCompanyName(discrepancy.customerName))?.account_id ??
+      normalizeCompanyName(discrepancy.customerName),
     before: {
       sourceA: discrepancy.sourceA,
       sourceB: discrepancy.sourceB,
@@ -1013,7 +1073,7 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
     },
     nrr: {
       nrr: Number(nrrValue.toFixed(1)),
-      period: { start: '2024-12-01', end: '2025-03-31' },
+      period: { start: `${nrrStartMonth}-01`, end: `${nrrEndMonth}-31` },
       components: {
         startingRevenue: Number((startingRevenue / 100).toFixed(2)),
         expansion: Number((expansion / 100).toFixed(2)),
@@ -1042,7 +1102,7 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
       logoChurnRate: Number(((churnedCustomers.length / Math.max(customerCurrentArr.size, 1)) * 100).toFixed(1)),
       revenueChurnRate: Number(((churnAmount / Math.max(startingRevenue, 1)) * 100).toFixed(1)),
       churned: churnedCustomers.length,
-      period: { start: '2024-12-01', end: '2025-03-31' },
+      period: { start: `${nrrStartMonth}-01`, end: `${nrrEndMonth}-31` },
       planBreakdown: Array.from(planBreakdown.entries()).map(([label, values]) => ({
         label,
         churnRate: Number(((values.lost / Math.max(values.base, 1)) * 100).toFixed(1)),
@@ -1060,9 +1120,13 @@ export async function getBoardSnapshot(force = false): Promise<BoardSnapshot> {
       ltvCacRatio: cac === 0 ? 0 : Number((ltv / cac).toFixed(2)),
       paybackMonths: Number(paybackMonths.toFixed(1)),
       period: unitEconomicsPeriod,
+      organicCustomers,
+      organicCustomerShare: Number(organicCustomerShare.toFixed(1)),
+      acquisitionWindowMonths: 6,
       byChannel,
       assumptions: [
-        'Used blended CAC plus first-touch-like channel splits from attributed deals.',
+        'Used a six-month trailing spend window to reflect sales and marketing effort landing before first payment.',
+        'Channel CAC remains attribution-based and should be read as directional because the source export is noisy and overlapping.',
         'Applied a blended gross margin of 74% with Starter-support drag captured in the assumptions log.',
       ],
     },

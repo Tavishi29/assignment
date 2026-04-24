@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { getAuditTrail } from '@/api/client';
 import { useApi } from '@/hooks/useApi';
 import { Table } from '@/components/ui/Table';
@@ -36,6 +37,18 @@ export function AuditTrail() {
           rowKey={(row) => row.id}
           columns={[
             { key: 'timestamp', label: 'Timestamp' },
+            {
+              key: 'customerName',
+              label: 'Customer',
+              render: (_value, row) => (
+                <Link
+                  to={`/health?customerId=${encodeURIComponent(row.customerId)}`}
+                  className="text-cyan-300 transition hover:text-cyan-200 hover:underline"
+                >
+                  {row.customerName}
+                </Link>
+              ),
+            },
             { key: 'entity', label: 'Entity' },
             { key: 'entityId', label: 'Entity ID' },
             { key: 'action', label: 'Action' },
